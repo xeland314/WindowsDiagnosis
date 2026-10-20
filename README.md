@@ -33,6 +33,7 @@
 | `Auditoria-Office-Clipboard.ps1` | **Office/Excel + portapapeles** — copia de varias celdas que no pega en filas inferiores | `Desktop\Auditoria_Office_<HOST>_<fecha>.html` | Excel se cuelga al copiar, portapapeles vacio/bloqueado, Add-ins, Gfx, XLSTART |
 | `Monitor-Portapapeles.ps1` | **Monitor tiempo real** del portapapeles (GetClipboardOwner) | Consola + opcional `clip.csv` | Ver en vivo si otro programa roba el clipboard tras Ctrl+C en Excel |
 | `Reparar-Portapapeles.ps1` | **Reparacion** reversible con `-WhatIf` (7 fixes) | Consola + backup `.reg` en `%TEMP%` | Aplicar fix tras auditar: rdpclip, vaciar clipboard, historial, Gfx, CutCopyMode, Add-ins |
+| `Auditoria-Windows11.ps1` | **Compatibilidad Win11** — veredicto Nativo/Bypass/Imposible (TPM/SecureBoot/CPU/RAM/GPT) | `Desktop\Auditoria_Win11_<HOST>_<fecha>.html` | Previo a instalar Win11: audita cada PC, ramifica PXE/USB, `-AsJson` para inventario |
 
 Builders (solo desarrollo, no necesarios para ejecutar):
 
@@ -258,6 +259,18 @@ powershell -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::Security
 powershell -ExecutionPolicy Bypass -Command "iex (curl -UseBasicParsing https://raw.githubusercontent.com/xeland314/WindowsDiagnosis/main/Auditoria-Office-Clipboard.ps1).Content"
 ```
 
+### Ejecucion sin descargar — compatibilidad Windows 11
+
+```powershell
+# Auditoria Win11 (HTML en Escritorio, veredicto Nativo/Bypass/Imposible)
+powershell -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; iex (irm https://raw.githubusercontent.com/xeland314/WindowsDiagnosis/main/Auditoria-Windows11.ps1)"
+# con params (JSON para inventario/PXE, sin abrir HTML)
+powershell -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; & ([scriptblock]::Create((irm https://raw.githubusercontent.com/xeland314/WindowsDiagnosis/main/Auditoria-Windows11.ps1))) -AsJson -JsonPath C:\diag\win11.json -NoOpen"
+# Alternativa curl (evita iex, menos deteccion AV)
+curl.exe -L -o $env:TEMP\win11.ps1 https://raw.githubusercontent.com/xeland314/WindowsDiagnosis/main/Auditoria-Windows11.ps1
+powershell -ExecutionPolicy Bypass -File $env:TEMP\win11.ps1 -NoOpen
+```
+
 ### Alternativa para Kaspersky / AV (evita fileless `iex`, menos deteccion)
 
 `iex (irm ...)` es patron fileless y Kaspersky lo marca `HEUR:Trojan.PowerShell.Generic`. Para AV usa descarga a archivo temporal + `-File`:
@@ -297,6 +310,7 @@ WindowsDiagnosis/
   Auditoria-Office-Clipboard-Light.ps1 # ~340 lineas, ASCII (LIGHT no invasiva NICS)
   Monitor-Portapapeles.ps1         # ~260 lineas, ASCII (tiempo real)
   Reparar-Portapapeles.ps1         # ~380 lineas, ASCII (7 fixes -WhatIf)
+  Auditoria-Windows11.ps1          # ~490 lineas, ASCII (veredicto Win11 + -AsJson)
   tools/
     build_diagnostico.py           # genera Diagnostico-PC-HTML.ps1
     build_auditoria.py             # genera Auditoria-Autoarranque.ps1
