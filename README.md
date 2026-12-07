@@ -4,9 +4,9 @@ Cuatro scripts **PowerShell sin dependencias** que generan reportes **HTML porta
 
 | Script | Proposito | Salida |
 |--------|-----------|--------|
-| `Diagnostico-PC-HTML.ps1` | Salud tecnica: CPU, RAM, bateria, discos S.M.A.R.T., volumenes, GPU, red, eventos, Defender, Windows Update, winget | `Desktop\Diagnostico_<HOST>_<fecha>.html` |
+| `Diagnostico-PC-HTML.ps1` | Salud tecnica: CPU, RAM, bateria, discos S.M.A.R.T., volumenes, GPU, eventos, Defender, Windows Update, winget. Red: diagnostico en cadena (puerta de enlace -> internet -> DNS) con conclusion, servidores DNS, senal Wi-Fi, proxy y archivo hosts | `Desktop\Diagnostico_<HOST>_<fecha>.html` |
 | `Auditoria-Autoarranque.ps1` | Persistencia y masquerading: autoarranque, firmas, WMI T1546.003, exclusiones Defender, conexiones, extensiones, IFEO, IOC | `Desktop\Auditoria_Autoarranque_<HOST>_<fecha>.html` |
-| `Auditoria-LOPDP-Endpoint.ps1` | Evidencia tecnica de seguridad del endpoint para la LOPDP Ecuador (Art. 10 lit. j y Art. 37) | `Desktop\Auditoria_LOPDP_<HOST>_<fecha>.html` |
+| `Auditoria-LOPDP-Endpoint.ps1` | Evidencia tecnica de seguridad del endpoint para la LOPDP Ecuador (Art. 10 lit. j y Art. 37), incluidas copias de seguridad y recuperacion (Art. 37 num. 2) | `Desktop\Auditoria_LOPDP_<HOST>_<fecha>.html` |
 | `Auditoria-Windows11.ps1` | Compatibilidad Win11: veredicto Nativo / Bypass / Imposible (TPM, Secure Boot, CPU, RAM, GPT) | `Desktop\Auditoria_Win11_<HOST>_<fecha>.html` o JSON |
 | `Iniciar.ps1` | Menu que descarga y ejecuta cualquiera de los anteriores | - |
 
@@ -67,6 +67,7 @@ powershell -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::Security
 `Auditoria-LOPDP-Endpoint.ps1` **no certifica cumplimiento legal**. La LOPDP (R.O. Supl. 459, 26-may-2021) no prescribe controles tecnicos concretos; exige medidas "adecuadas y necesarias" segun el estado de la tecnica y el riesgo. El reporte presenta cada control como evidencia tecnica que **contribuye** a:
 
 - **Art. 10 lit. j** (principio de seguridad) y **Art. 37** (seguridad de datos personales; menciona el cifrado como medida posible).
+- **Art. 37 num. 2** (disponibilidad y acceso rapido a los datos tras un incidente): bloque de copias de seguridad. Detecta Historial de archivos, wbadmin, carpetas en OneDrive y agentes de terceros (Veeam, Acronis...). Los puntos de restauracion y VSS se marcan como insuficientes: estan en el mismo disco.
 - **Art. 43 / 46** (notificacion de vulneraciones: 5 dias a la Superintendencia y ARCOTEL; 3 dias al titular): relevante para registros de auditoria y hora sincronizada.
 
 El Art. 38 (antes citado) regula solo el **sector publico**, por eso ya no se usa como base general. El cumplimiento real requiere ademas medidas organizativas: analisis de riesgos (Art. 40-41), evaluacion de impacto cuando aplique (Art. 42), registro de actividades, delegado de proteccion de datos (Art. 48) y el Reglamento General (D.E. 904, nov-2023).

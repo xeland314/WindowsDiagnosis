@@ -299,11 +299,85 @@ try {
 } catch {
     $netIpRows = "<tr><td colspan='3' class='text-muted'>Error consultando IPs: $(ConvertTo-HtmlEscaped $_.Exception.Message)</td></tr>"
 }
-$netPingHtml = (@("1.1.1.1","8.8.8.8") | ForEach-Object {
-    $ok = $false
-    try { $ok = Test-Connection -ComputerName $_ -Count 1 -Quiet -ErrorAction SilentlyContinue } catch {}
-    if ($ok) { "<span class='badge ok'>$_ : OK</span>" } else { "<span class='badge bad'>$_ : Sin respuesta</span>" }
-}) -join " "
+# Cadena "no tengo internet": puerta de enlace -> ping (router / 1.1.1.1 / 8.8.8.8) -> DNS
+function Test-PingFast {
+    param([string]$Target)
+    if (-not $Target) { return $false }
+    $p = New-Object System.Net.NetworkInformation.Ping
+    try { return ($p.Send($Target, 1000).Status -eq 'Success') } catch { return $false } finally { $p.Dispose() }
+}
+function New-OkBadge { param($Ok) if ($Ok) { "<span class='badge ok'>OK</span>" } else { "<span class='badge bad'>Sin respuesta</span>" } }
+$gw = $null
+if (Get-Command Get-NetRoute -ErrorAction SilentlyContinue) {
+    $gw = (Get-NetRoute -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue | Where-Object { $_.NextHop -ne "0.0.0.0" } | Sort-Object RouteMetric | Select-Object -First 1).NextHop
+}
+if (-not $gw) { $gw = @(Get-CimInstance Win32_NetworkAdapterConfiguration -Filter "IPEnabled=True" -ErrorAction SilentlyContinue | ForEach-Object { $_.DefaultIPGateway } | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' })[0] }
+$gwOk = Test-PingFast $gw; $p1 = Test-PingFast "1.1.1.1"; $p8 = Test-PingFast "8.8.8.8"
+$dnsOk = $false
+try {
+    if (Get-Command Resolve-DnsName -ErrorAction SilentlyContinue) { $dnsOk = [bool](Resolve-DnsName "www.microsoft.com" -DnsOnly -QuickTimeout -ErrorAction Stop) }
+    else { $dnsOk = [bool]([System.Net.Dns]::GetHostAddresses("www.microsoft.com")) }
+} catch {}
+if ($p1 -or $p8) { if ($dnsOk) { $netVerdict = "Conectividad OK" } else { $netVerdict = "Internet OK pero DNS falla" } }
+elseif (-not $gw) { $netVerdict = "Sin puerta de enlace / cable o Wi-Fi desconectado" }
+elseif (-not $gwOk) { $netVerdict = "La puerta de enlace no responde (router)" }
+else { $netVerdict = "Router OK pero sin salida a internet (ISP)" }
+$netVerdictCls = "bad"; if ($netVerdict -eq "Conectividad OK") { $netVerdictCls = "ok" }
+$gwTxt = "No hay"; if ($gw) { $gwTxt = $gw }
+$netChainRows = "<tr><td>Puerta de enlace</td><td>$(ConvertTo-HtmlEscaped $gwTxt)</td><td>$(New-OkBadge $gwOk)</td></tr>" +
+    "<tr><td>Internet (ping)</td><td>1.1.1.1</td><td>$(New-OkBadge $p1)</td></tr><tr><td>Internet (ping)</td><td>8.8.8.8</td><td>$(New-OkBadge $p8)</td></tr>" +
+    "<tr><td>DNS</td><td>www.microsoft.com</td><td>$(New-OkBadge $dnsOk)</td></tr>"
+
+# Servidores DNS por adaptador activo
+$dnsRows = ""
+$upNames = @($adapters | ForEach-Object { $_.Name })
+if (Get-Command Get-DnsClientServerAddress -ErrorAction SilentlyContinue) {
+    $dhcpMap = @{}; Get-NetIPInterface -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $dhcpMap[$_.InterfaceIndex] = "$($_.Dhcp)" }
+    foreach ($d in (Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.ServerAddresses -and ($upNames.Count -eq 0 -or $upNames -contains $_.InterfaceAlias) })) {
+        $dnsRows += "<tr><td>$(ConvertTo-HtmlEscaped $d.InterfaceAlias)</td><td>$(ConvertTo-HtmlEscaped ($d.ServerAddresses -join ', '))</td><td>$(if ($dhcpMap[$d.InterfaceIndex] -eq 'Enabled') { 'Si' } else { 'No' })</td></tr>"
+    }
+} else {
+    foreach ($c in (Get-CimInstance Win32_NetworkAdapterConfiguration -Filter "IPEnabled=True" -ErrorAction SilentlyContinue | Where-Object { $_.DNSServerSearchOrder })) {
+        $dnsRows += "<tr><td>$(ConvertTo-HtmlEscaped $c.Description)</td><td>$(ConvertTo-HtmlEscaped ($c.DNSServerSearchOrder -join ', '))</td><td>$(if ($c.DHCPEnabled) { 'Si' } else { 'No' })</td></tr>"
+    }
+}
+if (-not $dnsRows) { $dnsRows = "<tr><td colspan='3' class='text-muted'>Sin servidores DNS configurados en adaptadores activos.</td></tr>" }
+
+# Wi-Fi (netsh localizado: regex ASCII tolerante a ingles/espanol y a la tilde mal decodificada)
+function Get-WlanInfo {
+    param([string[]]$Lines)
+    $map = [ordered]@{ SSID='^\s*SSID\s*:\s*(.+)$'; Signal='^\s*(?:Signal|Se.{1,2}al)\s*:\s*(\d+)\s*%'; Radio='^\s*(?:Radio type|Tipo de radio)\s*:\s*(.+)$'
+        Channel='^\s*(?:Channel|Canal)\s*:\s*(\d+)'; Rx='^\s*(?:Receive rate|Velocidad de recepci.{1,2}n)[^:]*:\s*(.+)$' }
+    $w = @{}
+    foreach ($l in $Lines) { foreach ($k in $map.Keys) { if (-not $w.Contains($k) -and $l -match $map[$k]) { $w[$k] = $Matches[1].Trim() } } }
+    return $w
+}
+$wlan = @{}
+if (Get-Service WlanSvc -ErrorAction SilentlyContinue) { try { $wlan = Get-WlanInfo @(netsh wlan show interfaces 2>$null) } catch {} }
+if ($wlan.SSID) {
+    $sig = [int]$wlan.Signal; $sigCls = "ok"; if ($sig -lt 25) { $sigCls = "bad" } elseif ($sig -lt 50) { $sigCls = "warn" }
+    $wifiHtml = "<div class=`"metrics-grid`">" + (New-Metric "SSID" "<span class=`"metric-value`">$(ConvertTo-HtmlEscaped $wlan.SSID)</span>") +
+        (New-Metric "Senal" "<span class=`"badge $sigCls`">$sig %</span>") + (New-Metric "Tipo de radio" "<span class=`"metric-value`">$(ConvertTo-HtmlEscaped $wlan.Radio)</span>") +
+        (New-Metric "Canal" "<span class=`"metric-value`">$(ConvertTo-HtmlEscaped $wlan.Channel)</span>") + (New-Metric "Velocidad recepcion (Mbps)" "<span class=`"metric-value`">$(ConvertTo-HtmlEscaped $wlan.Rx)</span>") + "</div>"
+} else { $wifiHtml = "<span class='badge info'>Sin adaptador Wi-Fi (o Wi-Fi no conectado)</span>" }
+
+# Proxy (usuario + WinHTTP) y archivo hosts
+$proxyItems = @()
+$inet = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings" -ErrorAction SilentlyContinue
+if ($inet.ProxyEnable -eq 1 -and $inet.ProxyServer) { $proxyItems += "Proxy de usuario: $($inet.ProxyServer)" }
+if ($inet.AutoConfigURL) { $proxyItems += "Script PAC: $($inet.AutoConfigURL)" }
+$winhttp = ""; try { $winhttp = (@(netsh winhttp show proxy 2>$null) -join "`n") } catch {}
+if ($winhttp -match '(?i)proxy' -and $winhttp -notmatch '(?i)Direct access|Acceso directo') {
+    $wp = "configurado"; if ($winhttp -match '(?im)^\s*(?:Proxy Server\(s\)|Servidor(?:es)? proxy)\s*:\s*(\S+)') { $wp = $Matches[1] }
+    $proxyItems += "WinHTTP: $wp"
+}
+if ($proxyItems.Count) {
+    $proxyHtml = "<span class='badge warn'>Proxy configurado</span><p class='mt'>$(ConvertTo-HtmlEscaped ($proxyItems -join ' | '))</p><p class='note'>Puede ser un proxy corporativo legitimo o adware que intercepta la navegacion. Si no lo reconoce, desactivelo en Configuracion &gt; Red e Internet &gt; Proxy.</p>"
+} else { $proxyHtml = "<span class='badge ok'>Conexion directa (sin proxy ni PAC)</span>" }
+$hostsEntries = @(Get-Content "$env:WINDIR\System32\drivers\etc\hosts" -ErrorAction SilentlyContinue | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") })
+if ($hostsEntries.Count) {
+    $hostsHtml = "<span class='badge warn'>$($hostsEntries.Count) entradas activas</span><pre class='note'>$(ConvertTo-HtmlEscaped (($hostsEntries | Select-Object -First 10) -join "`n"))</pre><p class='note'>Entradas en hosts redirigen o bloquean dominios (posible secuestro de DNS o bloqueo de sitios/actualizaciones).</p>"
+} else { $hostsHtml = "<span class='badge ok'>Sin entradas activas</span>" }
 
 # 9. VISOR DE EVENTOS
 Write-Host "[9/12] Consultando Visor de Eventos..." -ForegroundColor Yellow
@@ -512,6 +586,10 @@ $oneDriveHtml
     <span class="label">Dispositivos / Drivers</span>
     $driverSummary
   </div>
+  <div class="summary-card">
+    <span class="label">Red</span>
+    <span class="badge $netVerdictCls mt">$netVerdict</span>
+  </div>
 </div>
 $batteryHtml
 <div class="card">
@@ -533,7 +611,18 @@ $batteryHtml
   $(New-Table @("Nombre","Descripcion","Velocidad","Estado","MAC") $netAdapterRows)
   <h4>Direcciones IPv4</h4>
   $(New-Table @("Interfaz","IP","Prefijo") $netIpRows)
-  <p class="mt">Conectividad: $netPingHtml <span class="note">(Test-Connection 1.1.1.1 / 8.8.8.8 - 1 intento)</span></p>
+  <h4>Diagnostico de conectividad</h4>
+  <p><span class="badge $netVerdictCls">$netVerdict</span></p>
+  $(New-Table @("Paso","Destino","Resultado") $netChainRows)
+  <p class="note">Ping (1 intento, 1000 ms) y resolucion DNS. Algunos routers no responden a ping aunque funcionen.</p>
+  <h4>Servidores DNS</h4>
+  $(New-Table @("Interfaz","Servidores DNS","DHCP") $dnsRows)
+  <h4>Wi-Fi</h4>
+  $wifiHtml
+  <h4>Proxy</h4>
+  $proxyHtml
+  <h4>Archivo hosts</h4>
+  $hostsHtml
 </div>
 <div class="card">
   <h3>Modulos de Memoria RAM Instalados</h3>

@@ -79,7 +79,7 @@ function Request-Elevation {
     }
 }
 
-if (Request-Elevation -BoundParams $PSBoundParameters -ScriptBody $MyInvocation.MyCommand.ScriptBlock -Name "Auditoria-LOPDP-Endpoint" -Needs "BitLocker, Firewall, administradores locales, politicas de bloqueo, registros de auditoria") { return }
+if (Request-Elevation -BoundParams $PSBoundParameters -ScriptBody $MyInvocation.MyCommand.ScriptBlock -Name "Auditoria-LOPDP-Endpoint" -Needs "BitLocker, Firewall, administradores locales, politicas de bloqueo, registros de auditoria, puntos de restauracion, copias de seguridad") { return }
 
 $ErrorActionPreference = "SilentlyContinue"
 
@@ -123,12 +123,12 @@ $isElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsI
 
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host " Auditoria tecnica de endpoint (ref. LOPDP) - $ComputerName" -ForegroundColor Cyan
-if (-not $isElevated) { Write-Host " ADVERTENCIA: sin Administrador. BitLocker/Firewall/Admins saldran como 'no verificado'." -ForegroundColor Yellow }
+if (-not $isElevated) { Write-Host " ADVERTENCIA: sin Administrador. BitLocker/Firewall/Admins/copias (VSS, wbadmin) saldran como 'no verificado'." -ForegroundColor Yellow }
 Write-Host " Aviso: el reporte incluira datos personales (hostname, nombres de cuentas). Usa -MaskAccounts para enmascarar cuentas." -ForegroundColor Yellow
 Write-Host "==================================================" -ForegroundColor Cyan
 
 # 1. CIFRADO DE DISCO (BitLocker)
-Write-Host "[1/10] Verificando cifrado de disco (BitLocker)..." -ForegroundColor Yellow
+Write-Host "[1/11] Verificando cifrado de disco (BitLocker)..." -ForegroundColor Yellow
 $bitlockerRows = ""; $bitlockerBad = 0; $bitlockerTotal = 0
 try {
     $vols = @()
@@ -169,7 +169,7 @@ try {
 }
 
 # 2. PUERTOS EN ESCUCHA (cruzado con estado del firewall)
-Write-Host "[2/10] Auditando puertos en escucha (RDP/SMB/RPC...)" -ForegroundColor Yellow
+Write-Host "[2/11] Auditando puertos en escucha (RDP/SMB/RPC...)" -ForegroundColor Yellow
 $riskNames = @{ 3389="RDP"; 445="SMB"; 135="RPC"; 21="FTP"; 22="SSH"; 23="Telnet"; 80="HTTP"; 443="HTTPS"; 5985="WinRM-HTTP"; 5986="WinRM-HTTPS" }
 $portsFirewallSensitive = @(445,135)
 $portsWarnOnly = @(80,443,5985,5986)
@@ -212,7 +212,7 @@ try {
 $listenSummary = if ($listenBad -gt 0) { (New-Badge "bad" "$listenBad puerto(s) critico(s)") + $(if ($listenWarn -gt 0) { " " + (New-Badge "warn" "$listenWarn mitigado(s)/a revisar") }) } elseif ($listenWarn -gt 0) { New-Badge "warn" "$listenWarn puerto(s) a revisar" } else { New-Badge "ok" "Sin exposicion critica" }
 
 # 3. FIREWALL DE WINDOWS
-Write-Host "[3/10] Verificando Firewall de Windows..." -ForegroundColor Yellow
+Write-Host "[3/11] Verificando Firewall de Windows..." -ForegroundColor Yellow
 $fwRows = ""; $fwBad = 0
 if ($fwError) {
     $fwRows = New-MsgRow 3 "No se pudo consultar Firewall (requiere Admin): $(Get-ErrText $fwError)"
@@ -228,7 +228,7 @@ if ($fwError) {
 $fwSummary = if ($fwBad -gt 0) { New-Badge "bad" "$fwBad perfil(es) desactivado(s)" } elseif ($fwError) { New-Badge "warn" "No verificado" } else { New-Badge "ok" "Todos los perfiles activos" }
 
 # 4. ANTIVIRUS / DEFENDER
-Write-Host "[4/10] Verificando Antivirus/Defender..." -ForegroundColor Yellow
+Write-Host "[4/11] Verificando Antivirus/Defender..." -ForegroundColor Yellow
 $avRows = ""; $avBad = 0
 try {
     if (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue) {
@@ -270,7 +270,7 @@ try {
 }
 
 # 5. ADMINISTRADORES LOCALES (menor privilegio)
-Write-Host "[5/10] Auditando cuentas con privilegios de Administrador local..." -ForegroundColor Yellow
+Write-Host "[5/11] Auditando cuentas con privilegios de Administrador local..." -ForegroundColor Yellow
 $adminRows = ""; $adminCount = 0
 try {
     # SID S-1-5-32-544 = Administradores, independiente del idioma
@@ -303,7 +303,7 @@ $adminBad = [int]($adminCount -gt 3)
 $adminSummary = if ($adminCount -eq 0) { New-Badge "warn" "Sin datos" } elseif ($adminCount -le 2) { New-Badge "ok" "$adminCount cuenta(s) admin" } elseif ($adminCount -eq 3) { New-Badge "warn" "$adminCount cuentas - revisar" } else { New-Badge "bad" "$adminCount cuentas - exceso de privilegios" }
 
 # 6. BLOQUEO DE PANTALLA POR INACTIVIDAD
-Write-Host "[6/10] Verificando bloqueo de pantalla por inactividad..." -ForegroundColor Yellow
+Write-Host "[6/11] Verificando bloqueo de pantalla por inactividad..." -ForegroundColor Yellow
 $screenRows = ""; $screenBad = 0; $screenWarn = 0
 $desk = "HKCU:\Control Panel\Desktop"; $deskGpo = "HKCU:\Software\Policies\Microsoft\Windows\Control Panel\Desktop"
 $ss = @{}
@@ -328,7 +328,7 @@ if ($screenBad -eq 0 -and $screenWarn -eq 0) { $screenRows += New-MsgRow 4 "Bloq
 $screenSummary = if ($screenBad -gt 0) { New-Badge "bad" "$screenBad fallo(s)" } elseif ($screenWarn -gt 0) { New-Badge "warn" "$screenWarn aviso(s)" } else { New-Badge "ok" "OK" }
 
 # 7. SALUD DE CUENTAS LOCALES
-Write-Host "[7/10] Verificando salud de cuentas locales..." -ForegroundColor Yellow
+Write-Host "[7/11] Verificando salud de cuentas locales..." -ForegroundColor Yellow
 $acctRows = ""; $acctBad = 0; $acctWarn = 0
 try {
     if (Get-Command Get-LocalUser -ErrorAction SilentlyContinue) {
@@ -362,7 +362,7 @@ try {
 $acctSummary = if ($acctBad -gt 0) { New-Badge "bad" "$acctBad fallo(s)" } elseif ($acctWarn -gt 0) { New-Badge "warn" "$acctWarn aviso(s)" } else { New-Badge "ok" "OK" }
 
 # 8. LAPS / NLA / SMBv1 / COMPARTIDAS
-Write-Host "[8/10] Verificando LAPS, NLA, SMBv1 y compartidas..." -ForegroundColor Yellow
+Write-Host "[8/11] Verificando LAPS, NLA, SMBv1 y compartidas..." -ForegroundColor Yellow
 $lapsBad = 0; $nlaBad = 0; $smbBad = 0; $shareBad = 0
 $lapsEnabled = ((Get-RegValue "HKLM:\SOFTWARE\Policies\Microsoft Services\AdmPwd" "AdmPwdEnabled") -eq 1 -or
     $null -ne (Get-RegValue "HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\LAPS" "BackupDirectory") -or
@@ -406,7 +406,7 @@ try {
 } catch { $shareRows = New-MsgRow 3 "No se pudo verificar compartidas: $(Get-ErrText $_)" }
 
 # 9. HERRAMIENTAS REMOTAS + TRAZABILIDAD + EOL
-Write-Host "[9/10] Verificando herramientas remotas, logs y EOL..." -ForegroundColor Yellow
+Write-Host "[9/11] Verificando herramientas remotas, logs y EOL..." -ForegroundColor Yellow
 $remoteRows = ""; $remoteBad = 0; $logRows = ""; $logBad = 0; $eolBad = 0
 $remoteChecks = @(
     @{ Name="AnyDesk"; Paths=@("C:\Program Files\AnyDesk\AnyDesk.exe","C:\Program Files (x86)\AnyDesk\AnyDesk.exe"); Service="AnyDesk" },
@@ -457,7 +457,7 @@ try {
 } catch { $eolRows = New-MsgRow 3 "No se pudo verificar EOL: $(Get-ErrText $_)" }
 
 # 10. DEFENDER AVANZADO + BITLOCKER RECOVERY + SECUREBOOT/TPM/VBS
-Write-Host "[10/10] Verificando Defender avanzado, BitLocker recovery y SecureBoot..." -ForegroundColor Yellow
+Write-Host "[10/11] Verificando Defender avanzado, BitLocker recovery y SecureBoot..." -ForegroundColor Yellow
 $defAdvRows = ""; $defAdvBad = 0; $recRows = ""; $recBad = 0; $secRows = ""; $secBad = 0
 try {
     if (Get-Command Get-MpPreference -ErrorAction SilentlyContinue) {
@@ -511,8 +511,81 @@ try {
     $secRows += New-Row "VBS" "Status=$vbs (2=En ejecucion)" ($vbs -eq 2)
 } catch {}
 
+# 11. COPIAS DE SEGURIDAD Y RECUPERACION (minimizacion: solo fechas, conteos y estados; nunca rutas ni nombres de archivo)
+Write-Host "[11/11] Verificando copias de seguridad y recuperacion..." -ForegroundColor Yellow
+$bkRows = ""; $bkBad = 0; $bkStrong = @(); $bkWeak = @(); $limit30 = (Get-Date).AddDays(-30); $nv = "No verificado (requiere Admin)"
+function Format-BkDate { param($D) if ($D) { return $D.ToString("yyyy-MM-dd HH:mm") } else { return "N/D" } }
+if ($recVols.Count -gt 0 -and $recVols[0]) {
+    $bkRows += New-Row "Clave de recuperacion BitLocker (C:)" $(if ($recBad -eq 0) { "Protector RecoveryPassword presente" } else { "Sin protector RecoveryPassword" }) ($recBad -eq 0) "bad" "Presente" "Ausente (ver bloque 10)"
+} else { $bkRows += New-Row "Clave de recuperacion BitLocker (C:)" "No disponible / BitLocker no consultable" $false "warn" "" "No verificado" }
+$bkRows += "<tr><td>Respaldo de la clave fuera del equipo</td><td>No verificable de forma fiable localmente</td><td class=`"text-muted`">Verifica en AD/Entra ID/cuenta Microsoft</td></tr>"
+# Puntos de restauracion (SystemRestore en root/default; Get-ComputerRestorePoint no existe en PS7)
+$srPolicy = Get-RegValue "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\SystemRestore" "DisableSR"
+$srOn = ($srPolicy -ne 1) -and ((Get-RegValue "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore" "RPSessionInterval") -ge 1)
+$bkRows += New-Row "Proteccion del sistema" $(if ($srOn) { "Activa (indicador de registro)" } else { "Desactivada o deshabilitada por directiva" }) $srOn "warn" "Activa" "Desactivada"
+if ($isElevated) {
+    try {
+        $rps = @(Get-CimInstance -Namespace root/default -ClassName SystemRestore -ErrorAction Stop)
+        $lastRp = $rps | ForEach-Object { try { [datetime]::ParseExact($_.CreationTime.Substring(0,14), "yyyyMMddHHmmss", $null) } catch {} } | Sort-Object -Descending | Select-Object -First 1
+        $rpOk = ($lastRp -and $lastRp -ge $limit30)
+        if ($lastRp) { $bkWeak += "puntos de restauracion" }
+        $bkRows += New-Row "Puntos de restauracion" "$($rps.Count) - ultimo: $(Format-BkDate $lastRp)" $rpOk "warn" "OK" $(if ($lastRp) { "Ultimo &gt; 30 dias" } else { "Sin puntos" })
+    } catch { $bkRows += New-Row "Puntos de restauracion" "No se pudo consultar: $(Get-ErrText $_)" $false "warn" "" "No verificado" }
+    try {
+        $shadows = @(Get-CimInstance Win32_ShadowCopy -ErrorAction Stop)
+        $lastSc = $shadows | ForEach-Object { $_.InstallDate } | Where-Object { $_ } | Sort-Object -Descending | Select-Object -First 1
+        if ($shadows.Count -gt 0) { $bkWeak += "instantaneas VSS" }
+        $bkRows += New-Row "Instantaneas VSS" "$($shadows.Count) - mas reciente: $(Format-BkDate $lastSc)" ($shadows.Count -gt 0) "warn" "Presentes" "Ninguna"
+    } catch { $bkRows += New-Row "Instantaneas VSS" "No se pudo consultar: $(Get-ErrText $_)" $false "warn" "" "No verificado" }
+} else {
+    $bkRows += New-Row "Puntos de restauracion" $nv $false "warn" "" "No verificado"
+    $bkRows += New-Row "Instantaneas VSS" $nv $false "warn" "" "No verificado"
+}
+# Historial de archivos: fecha del catalogo como aproximacion a la ultima copia (no se leen nombres de archivo)
+$fhDir = Join-Path "$env:LOCALAPPDATA" "Microsoft\Windows\FileHistory\Configuration"
+$fhCfg = ($env:LOCALAPPDATA -and (Test-Path (Join-Path $fhDir "Config1.xml")))
+$fhSvc = Get-Service -Name fhsvc -ErrorAction SilentlyContinue
+$fhLast = if ($fhCfg) { Get-ChildItem -Path $fhDir -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty LastWriteTime } else { $null }
+if ($fhCfg) { $bkStrong += "Historial de archivos" }
+$bkRows += New-Row "Historial de archivos" $(if ($fhCfg) { "Configurado - actividad del catalogo (aprox. ultima copia): $(Format-BkDate $fhLast) - servicio fhsvc: $(if ($fhSvc) { $fhSvc.Status } else { 'N/D' })" } else { "No configurado para este usuario" }) $fhCfg "warn" "Configurado" "No configurado"
+# Windows Server Backup / wbadmin: el identificador de version es MM/dd/yyyy-HH:mm (UTC) en cualquier idioma
+$wbExe = Get-Command wbadmin.exe -ErrorAction SilentlyContinue
+if ($wbExe -and $isElevated) {
+    $wbOut = (& wbadmin get versions 2>&1 | Out-String)
+    $wbDates = @([regex]::Matches($wbOut, '(\d{2})/(\d{2})/(\d{4})-(\d{2}):(\d{2})') | ForEach-Object { try { [datetime]::ParseExact($_.Value, "MM/dd/yyyy-HH:mm", [Globalization.CultureInfo]::InvariantCulture) } catch {} })
+    $wbLast = $wbDates | Sort-Object -Descending | Select-Object -First 1
+    if ($wbLast -and $wbLast -ge $limit30) { $bkStrong += "wbadmin" }
+    $bkRows += New-Row "Copias wbadmin" $(if ($wbLast) { "$($wbDates.Count) version(es) - ultima: $(Format-BkDate $wbLast) UTC" } else { "Sin versiones registradas" }) ($wbLast -and $wbLast -ge $limit30) "warn" "Reciente" $(if ($wbLast) { "Ultima &gt; 30 dias" } else { "Sin copias" })
+} else { $bkRows += "<tr><td>Copias wbadmin</td><td>$(if ($wbExe) { $nv } else { 'wbadmin no disponible' })</td><td class=`"text-muted`">Omitido</td></tr>" }
+# Carpetas conocidas en OneDrive (KFM): solo tipo de cuenta, no la ruta
+$usf = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+$kfmPersonal = $false
+foreach ($kf in @(@("Desktop","Escritorio"), @("Personal","Documentos"), @("My Pictures","Imagenes"))) {
+    $p = Get-RegValue $usf $kf[0]
+    $p = if ($p) { [Environment]::ExpandEnvironmentVariables($p) } else { "" }
+    $kind = "Local (no sincronizada)"
+    if ($p -and $env:OneDriveCommercial -and $p -like "$env:OneDriveCommercial\*") { $kind = "OneDrive empresarial"; $bkStrong += "KFM OneDrive empresarial" }
+    elseif ($p -and $env:OneDriveConsumer -and $p -like "$env:OneDriveConsumer\*") { $kind = "OneDrive personal"; $kfmPersonal = $true }
+    elseif ($p -and $env:OneDrive -and $p -like "$env:OneDrive\*") { $kind = "OneDrive (tipo no determinado)"; $kfmPersonal = $true }
+    $bkRows += New-Row "Carpeta $($kf[1])" $kind ($kind -eq "OneDrive empresarial") "warn" "Copia en la nube" $(if ($kind -like "OneDrive*") { "Revisar cuenta" } else { "Sin copia en la nube" })
+}
+if ($kfmPersonal) { $bkWeak += "OneDrive personal"; $bkRows += New-MsgRow 3 "OneDrive personal: los datos se copian a la nube de Microsoft, que actua como encargado del tratamiento y puede almacenar fuera de Ecuador (LOPDP Art. 55-60, transferencia internacional). Preferible una cuenta empresarial con contrato y politica de retencion." }
+# Agentes de copia de terceros
+$bkAgentRx = 'Veeam|Acronis|Macrium|Cobian|Backblaze|CrashPlan|Carbonite|Iperius|Duplicati|Synology Active Backup|Arcserve|Datto|Commvault|Veritas'
+$agents = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $bkAgentRx -or $_.DisplayName -match $bkAgentRx })
+foreach ($ag in $agents) {
+    $run = ("$($ag.Status)" -eq "Running")
+    if ($run) { $bkStrong += "agente $($ag.DisplayName)" }
+    $bkRows += New-Row "Agente: $(ConvertTo-HtmlEscaped $ag.DisplayName)" "$($ag.Status)" $run "warn" "En ejecucion" "Detenido"
+}
+if ($agents.Count -eq 0) { $bkRows += New-MsgRow 3 "No se detectaron agentes de copia de terceros conocidos (Veeam, Acronis, Macrium...)." }
+if ($bkStrong.Count -gt 0) { $bkSummary = New-Badge "ok" "Copia detectada: $(ConvertTo-HtmlEscaped (($bkStrong | Select-Object -Unique) -join ', '))" }
+elseif ($bkWeak.Count -gt 0) { $bkSummary = New-Badge "warn" "Solo $(($bkWeak | Select-Object -Unique) -join ' / ') - no es copia en otro medio" }
+elseif (-not $isElevated) { $bkSummary = New-Badge "warn" "No detectada (wbadmin/VSS no verificados sin Admin)" }
+else { $bkSummary = New-Badge "bad" "Sin mecanismo de copia detectado"; $bkBad = 1 }
+
 # Resumen global: hallazgos tecnicos, NO veredicto de cumplimiento legal
-$totalBad = $bitlockerBad + $listenBad + $fwBad + $avBad + $adminBad + $screenBad + $acctBad + $lapsBad + $nlaBad + $smbBad + $shareBad + $remoteBad + $logBad + $eolBad + $defAdvBad + $recBad + $secBad
+$totalBad = $bitlockerBad + $listenBad + $fwBad + $avBad + $adminBad + $screenBad + $acctBad + $lapsBad + $nlaBad + $smbBad + $shareBad + $remoteBad + $logBad + $eolBad + $defAdvBad + $recBad + $secBad + $bkBad
 $globalBadge = if ($totalBad -eq 0) { "ok" } elseif ($totalBad -le 2) { "warn" } else { "bad" }
 $globalText = if ($totalBad -eq 0) { "Sin hallazgos en los controles tecnicos evaluados" } elseif ($totalBad -le 2) { "$totalBad hallazgo(s) tecnico(s) - correccion recomendada" } else { "$totalBad hallazgos tecnicos - priorizar correccion" }
 
@@ -602,6 +675,7 @@ $oneDriveHtml
   <div class="summary-card">$fwSummary<div class="label">Firewall</div></div>
   <div class="summary-card">$avSummary<div class="label">Antivirus</div></div>
   <div class="summary-card">$adminSummary<div class="label">Admins locales</div></div>
+  <div class="summary-card">$bkSummary<div class="label">Copias de seguridad</div></div>
 </div>
 
 <div class="card">
@@ -685,6 +759,13 @@ $oneDriveHtml
   $(New-Table $c2 $recRows)
   <h4>SecureBoot / TPM / VBS</h4>
   $(New-Table $c2 $secRows)
+</div>
+
+<div class="card">
+  <h3>11. Copias de seguridad y recuperacion $bkSummary</h3>
+  <p class="desc">Contribuye a: Art. 37 num. 2 (disponibilidad de los sistemas y acceso rapido a los datos tras un incidente). Riesgo: ransomware, fallo de disco o perdida del equipo sin copia recuperable. Los puntos de restauracion e instantaneas VSS residen en el mismo disco y el ransomware suele borrarlos: no sustituyen una copia en otro medio. Solo se muestran fechas, conteos y estados.</p>
+  $(New-Table $c2 $bkRows)
+  <div class="mitig"><strong>Mitigacion:</strong> copia 3-2-1 (al menos una fuera del equipo y otra desconectada o inmutable), restauraciones de prueba periodicas, y clave de recuperacion BitLocker respaldada en AD/Entra ID. Verificar con <code>wbadmin get versions</code> o la consola del agente de copia.</div>
 </div>
 
 <div class="footer">Evidencia tecnica generada automaticamente | Referencia: LOPDP Ecuador Art. 10 lit. j y Art. 37 | No constituye certificacion de cumplimiento legal</div>
