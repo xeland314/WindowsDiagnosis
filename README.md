@@ -8,6 +8,15 @@ Cuatro scripts **PowerShell sin dependencias** que generan reportes **HTML porta
 | `Auditoria-Autoarranque.ps1` | Persistencia y masquerading: autoarranque, firmas, WMI T1546.003, exclusiones Defender, conexiones, extensiones, IFEO, IOC | `Desktop\Auditoria_Autoarranque_<HOST>_<fecha>.html` |
 | `Auditoria-LOPDP-Endpoint.ps1` | Evidencia tecnica de seguridad del endpoint para la LOPDP Ecuador (Art. 10 lit. j y Art. 37) | `Desktop\Auditoria_LOPDP_<HOST>_<fecha>.html` |
 | `Auditoria-Windows11.ps1` | Compatibilidad Win11: veredicto Nativo / Bypass / Imposible (TPM, Secure Boot, CPU, RAM, GPT) | `Desktop\Auditoria_Win11_<HOST>_<fecha>.html` o JSON |
+| `Iniciar.ps1` | Menu que descarga y ejecuta cualquiera de los anteriores | - |
+
+## Inicio rapido (menu)
+
+```powershell
+irm xeland314.github.io/win | iex
+```
+
+Abre un menu para elegir la herramienta (`Iniciar.ps1`). El script elegido se descarga a `%TEMP%\WindowsDiagnosis` y se ejecuta desde ahi; la politica de ejecucion se relaja solo para ese proceso. Sin menu: `& ([scriptblock]::Create((irm xeland314.github.io/win))) -Opcion 1` (1 Diagnostico, 2 Autoarranque, 3 LOPDP, 4 Windows11).
 
 ## Permisos de administrador
 
